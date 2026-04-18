@@ -1,0 +1,171 @@
+#!/usr/bin/env bash
+
+# =============================================================================
+#  DWM Environment Setup — Arch Linux
+# =============================================================================
+
+set -e
+
+# ── Colours ──────────────────────────────────────────────────────────────────
+RED='\033[0;31m'
+GREEN='\033[0;32m'
+YELLOW='\033[1;33m'
+CYAN='\033[0;36m'
+BOLD='\033[1m'
+NC='\033[0m'
+
+info()    { echo -e "${CYAN}${BOLD}[INFO]${NC}  $*"; }
+success() { echo -e "${GREEN}${BOLD}[OK]${NC}    $*"; }
+warn()    { echo -e "${YELLOW}${BOLD}[WARN]${NC}  $*"; }
+error()   { echo -e "${RED}${BOLD}[ERR]${NC}   $*"; exit 1; }
+
+# ── Sanity checks ─────────────────────────────────────────────────────────────
+[[ $EUID -eq 0 ]] && error "Do not run this script as root. It will use sudo when needed."
+command -v pacman &>/dev/null || error "pacman not found — is this Arch Linux?"
+
+# ── Dirs ──────────────────────────────────────────────────────────────────────
+BUILD_DIR="$HOME/.local/src"
+mkdir -p "$BUILD_DIR"
+
+# =============================================================================
+#  1. PACMAN PACKAGES
+# =============================================================================
+PACMAN_PKGS=(
+    otf-libertinus
+    ttf-font-awesome
+    ttf-dejavu
+    ueberzugpp
+    bc
+    xorg-xprop
+    arandr
+    dosfstools
+    libnotify
+    dunst
+    calcurse
+    exfat-utils
+    xwallpaper
+    ffmpeg
+    ffmpegthumbnailer
+    gnome-keyring
+    python-qdarkstyle
+    neovim
+    mpd
+    mpc
+    mpv
+    man-db
+    ncmpcpp
+    newsboat
+    noto-fonts
+    noto-fonts-emoji
+    ntfs-3g
+    pulsemixer
+    maim
+    unclutter
+    unzip
+    lynx
+    xcape
+    xclip
+    xdotool
+    yt-dlp
+    zathura
+    zathura-pdf-mupdf
+    poppler
+    mediainfo
+    atool
+    fzf
+    bat
+    slock
+    socat
+    moreutils
+    tesseract
+    tesseract-data-eng
+)
+
+info "Updating pacman databases..."
+sudo pacman -Sy --noconfirm
+
+info "Installing pacman packages..."
+sudo pacman -S --needed --noconfirm "${PACMAN_PKGS[@]}" \
+    && success "All pacman packages installed." \
+    || error "pacman installation failed."
+
+# =============================================================================
+#  2. AUR HELPER — install yay if missing
+# =============================================================================
+if ! command -v yay &>/dev/null; then
+    info "yay not found — installing yay from AUR..."
+    sudo pacman -S --needed --noconfirm git base-devel
+
+    TMP_YAY=$(mktemp -d)
+    git clone https://aur.archlinux.org/yay.git "$TMP_YAY/yay"
+    (cd "$TMP_YAY/yay" && makepkg -si --noconfirm)
+    rm -rf "$TMP_YAY"
+    success "yay installed."
+else
+    success "yay already present — skipping."
+fi
+
+# =============================================================================
+#  3. AUR PACKAGES
+# =============================================================================
+AUR_PKGS=(
+    zsh-fast-syntax-highlighting-git
+    task-spooler
+    htop-vim
+    abook
+    sc-im
+    gtk-theme-arc-gruvbox-git
+    lf-git
+)
+
+info "Installing AUR packages..."
+yay -S --needed --noconfirm "${AUR_PKGS[@]}" \
+    && success "All AUR packages installed." \
+    || error "AUR installation failed."
+
+# =============================================================================
+#  4. CLONE & BUILD suckless / custom repos
+# =============================================================================
+declare -A REPOS=(
+    [dwm]="https://github.com/mohamedhw/dwm"
+    [dwmblocks]="https://github.com/mohamedhw/dwmblocks"
+    [dmenu]="https://github.com/mohamedhw/dmenu"
+    [st]="https://github.com/mohamedhw/st"
+    [nsxiv]="https://github.com/mohamedhw/nsxiv"
+)
+
+# base-devel needed for make
+sudo pacman -S --needed --noconfirm base-devel libx11 libxft libxinerama
+
+for name in dwm dwmblocks dmenu st nsxiv; do
+    url="${REPOS[$name]}"
+    dest="$BUILD_DIR/$name"
+
+    if [[ -d "$dest/.git" ]]; then
+        info "$name already cloned — pulling latest..."
+        git -C "$dest" pull
+    else
+        info "Cloning $name..."
+        git clone "$url" "$dest"
+    fi
+
+    info "Building & installing $name..."
+    (cd "$dest" && sudo make clean install) \
+        && success "$name installed." \
+        || error "Failed to build $name."
+done
+
+# =============================================================================
+#  5. DONE
+# =============================================================================
+echo
+echo -e "${GREEN}${BOLD}╔══════════════════════════════════════════╗"
+echo -e "║   DWM environment setup complete! 🎉    ║"
+echo -e "╚══════════════════════════════════════════╝${NC}"
+echo
+echo -e "  ${BOLD}Repos cloned to:${NC}  $BUILD_DIR"
+echo -e "  ${BOLD}Next steps:${NC}"
+echo -e "   • Add ${CYAN}exec dwm${NC} to your ${CYAN}~/.xinitrc${NC}"
+echo -e "   • Configure dunst, mpd, newsboat etc. in ${CYAN}~/.config/${NC}"
+echo -e "   • Run ${CYAN}startx${NC} to launch the session"
+echo
